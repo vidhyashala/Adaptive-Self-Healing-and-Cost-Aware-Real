@@ -1,0 +1,9 @@
+apache-beam[gcp]==2.58.1
+google-cloud-pubsub==2.25.0
+google-cloud-bigquery==3.25.0
+flask==3.0.3
+joblib==1.4.2
+numpy==1.26.4
+scikit-learn==1.5.1
+matplotlib==3.9.0
+PyYAML==6.0.2
