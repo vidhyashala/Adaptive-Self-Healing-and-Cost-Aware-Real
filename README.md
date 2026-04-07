@@ -1,133 +1,172 @@
-# Adaptive Self-Healing and Cost-Aware Real-Time Data Pipeline Framework on Google Cloud
+# Adaptive Self-Healing and Cost-Aware Real-Time Data Pipeline Framework on Google Cloud using Pub/Sub and BigQuery
 
-A research-grade, modular framework for real-time ingestion, adaptive routing, self-healing control, schema evolution, anomaly-aware routing, and cost optimization on Google Cloud.
+Production-grade and research-oriented framework for adaptive streaming analytics with reproducible benchmarking.
 
-## Research novelty (Q1-oriented contributions)
+## 1) Architecture
 
-1. **Adaptive Routing Engine (ARE)**: Hybrid policy (rule-based + contextual bandit style reward updates) routes events into `fast` vs `batch` lanes using priority, backlog, anomaly score, and budget pressure.
-2. **Self-Healing Pipeline Controller (SHPC)**: Closed-loop controller that watches metrics (Pub/Sub backlog, Dataflow lag, error rates), triggers remediation (drain/restart, route override, alerting), and records interventions.
-3. **Intelligent Schema Evolution Engine (ISEE)**: Runtime schema diffing + compatibility layer with BigQuery patch updates and schema version registry.
-4. **AI Anomaly Detection Layer (A2DL)**: Vertex AI endpoint integration with local fallback model for resilient anomaly scoring.
-5. **Cost-Aware Optimization Engine (COE)**: Monitors Dataflow and BigQuery spend/throughput KPIs and updates routing pressure and buffering policy in near real-time.
-6. **Smart Buffering Mechanism (SBM)**: Adaptive micro-batching in-stream to reduce BigQuery streaming cost at high load while retaining low latency for critical events.
+### 1.1 Components
+- **Ingestion layer**: Pub/Sub (`ingest-raw`) or Kafka-compatible adapter.
+- **Adaptive Routing Engine**: hybrid contextual policy + epsilon-greedy multi-armed bandit.
+- **Processing lanes**:
+  - `high_performance` (low latency, higher cost)
+  - `low_cost` (batch-friendly, lower cost)
+  - `fallback` (resilience lane)
+- **Anomaly Detection Layer**: hybrid statistical + ML (z-score + IsolationForest), Vertex AI-compatible gateway.
+- **Self-Healing Controller**: backlog/failure/latency based action loop.
+- **Cost Optimization Engine**: computes cost pressure and route override signals.
+- **Observability module**: event-level metrics, summary KPIs, resilience analytics.
 
-## End-to-end architecture
-
+### 1.2 End-to-end control/data flow
 ```mermaid
 flowchart LR
-  P[Producers IoT/Fin/Logs] --> T0[(Pub/Sub ingest.raw)]
-  T0 --> DF[Dataflow Streaming Pipeline]
-  DF -->|fast lane| T1[(Pub/Sub lane.fast)]
-  DF -->|batch lane| T2[(Pub/Sub lane.batch)]
-  DF -->|dlq| GCS[(Cloud Storage DLQ)]
+  P[Producer / Dataset Replayer] --> PS[(Pub/Sub ingest-raw)]
+  PS --> DF[Beam/Dataflow Stream Job]
+  DF --> AR[Adaptive Routing Engine]
+  AR --> HP[High Performance Lane]
+  AR --> LC[Low Cost Lane]
+  AR --> FB[Fallback Lane]
+  HP --> BQ1[(BigQuery realtime_events)]
+  LC --> BQ2[(BigQuery buffered_events)]
+  FB --> BQ3[(BigQuery fallback_events)]
 
-  T1 --> BQ1[(BigQuery realtime_events)]
-  T2 --> BQ2[(BigQuery buffered_events)]
+  DF --> AD[Anomaly Layer]
+  AD --> VAI[Vertex AI endpoint / local model]
 
-  DF --> AG[Anomaly Gateway (Cloud Run)]
-  AG --> VA[Vertex AI Endpoint]
-  AG --> DF
-
-  MON[Cloud Monitoring + Logs] --> SH[Self-Healing Controller]
+  MON[Cloud Monitoring + MetricsStore] --> SH[Self-Healing Controller]
   MON --> CO[Cost Optimizer]
-  SH --> DF
-  SH --> T1
-  SH --> T2
-  CO --> CFG[(Runtime Config in Firestore/Secret)]
-  CFG --> DF
+  SH --> AR
+  CO --> AR
 
   SCH[Schema Evolution Service] --> BQ1
   SCH --> BQ2
-  DF --> SCH
-
-  BQ1 --> DASH[Looker Studio / SQL Dashboards]
-  BQ2 --> DASH
+  SCH --> BQ3
 ```
 
-## Microservices
+---
 
-- `self_healing_controller`: monitoring control loop + remediation hooks.
-- `schema_evolution_service`: schema diff, patch, and registry write.
-- `cost_optimizer_service`: pricing-aware control signal generation.
-- `anomaly_gateway_service`: Vertex AI scoring and routing signal.
+## 2) Research innovations
 
-## Folder structure
+1. **Adaptive Routing with explicit reward**  
+   \(reward = - (\alpha * cost + \beta * latency + \gamma * failure\_rate)\) implemented in bandit updates.
+2. **Closed-loop self-healing rerouting** from health state (`backlog`, `failure_rate`, `p95_latency`).
+3. **Hybrid anomaly detector** combining robust statistical detector and ML detector.
+4. **Cost-aware decisioning** that biases toward low-cost lane under budget pressure.
+5. **Reproducible experimental framework** with baseline + ablations + fault/burst simulation.
+
+---
+
+## 3) Repository layout
 
 ```
 .
 ├── src/
-│   ├── common/
-│   ├── producer/
-│   ├── dataflow/
-│   ├── services/
-│   └── ml/
-├── terraform/
-├── dashboards/
-├── scripts/
-├── data/samples/
-└── docs/
+│   ├── common/               # routing + config
+│   ├── dataflow/             # Beam streaming pipeline
+│   ├── producer/             # synthetic Pub/Sub producer
+│   ├── services/             # Cloud Run microservices
+│   ├── anomaly/              # hybrid anomaly detector
+│   ├── pipeline/             # lane execution + self-healing logic
+│   ├── observability/        # metrics store
+│   ├── experiments/          # datasets + benchmarking runner
+│   └── ml/                   # anomaly model training
+├── terraform/                # GCP infrastructure
+├── dashboards/               # BigQuery SQL dashboards
+├── data/                     # sample NAB / Yahoo data
+└── scripts/                  # setup + deployment scripts
 ```
 
-## Quick start
+---
 
-1. **Prerequisites**
-   - Python 3.10+
-   - `gcloud`, `bq`, `terraform`
-   - GCP project with billing enabled
-2. **Bootstrap**
-   ```bash
-   ./scripts/bootstrap.sh <PROJECT_ID> us-central1
-   ```
-3. **Provision infrastructure**
-   ```bash
-   cd terraform
-   terraform init
-   terraform apply -var="project_id=<PROJECT_ID>" -var="region=us-central1"
-   ```
-4. **Train anomaly model + upload artifact**
-   ```bash
-   python src/ml/train_anomaly_model.py --output model.joblib
-   ```
-5. **Build and deploy services**
-   ```bash
-   ./scripts/deploy_services.sh <PROJECT_ID> us-central1
-   ```
-6. **Run Dataflow job**
-   ```bash
-   python src/dataflow/main.py \
-     --project=<PROJECT_ID> \
-     --region=us-central1 \
-     --runner=DataflowRunner \
-     --temp_location=gs://<BUCKET>/tmp \
-     --staging_location=gs://<BUCKET>/staging \
-     --input_subscription=projects/<PROJECT_ID>/subscriptions/ingest-sub
-   ```
-7. **Start load simulation**
-   ```bash
-   python src/producer/producer.py --project <PROJECT_ID> --topic ingest-raw --mode mixed
-   ```
+## 4) Setup
 
-## Experimental setup
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
 
-- **High traffic**: run producer with `--qps 2000` for stress phase.
-- **Schema drift**: enable `--schema_drift_prob 0.2` in producer.
-- **Fault injection**: set env `INJECT_TRANSFORM_FAILURE=true` in Dataflow workers.
-- Measure using SQL in `dashboards/queries.sql`.
+Optional GCP bootstrap:
+```bash
+./scripts/bootstrap.sh <PROJECT_ID> us-central1
+```
 
-## Research evaluation metrics
+---
 
-- Throughput events/s
-- End-to-end latency (publish_ts to bq_ingest_ts)
-- Cost/event (BQ + Dataflow)
-- Error rate + auto-recovery MTTR
+## 5) Infrastructure deployment (Terraform)
 
-## Comparison with traditional pipelines
+```bash
+cd terraform
+terraform init
+terraform apply -var="project_id=<PROJECT_ID>" -var="region=us-central1"
+```
 
-Traditional fixed-route streaming pipelines lack policy adaptation under variable cost and load. This framework introduces runtime policy feedback from anomaly and cost engines, plus automated schema management and self-healing loops to reduce operational burden and improve resilience.
+---
 
-## Limitations and future work
+## 6) Run streaming pipeline
 
-- Bandit policy is lightweight and not full deep RL.
-- Cost model approximates pricing; monthly billing export integration is recommended for production precision.
-- Future work: multi-region federated control plane, formal SLO-aware control proofs, and online continual learning.
+```bash
+python src/dataflow/main.py \
+  --project=<PROJECT_ID> \
+  --region=us-central1 \
+  --runner=DataflowRunner \
+  --temp_location=gs://<BUCKET>/tmp \
+  --staging_location=gs://<BUCKET>/staging \
+  --input_subscription=projects/<PROJECT_ID>/subscriptions/ingest-sub
+```
 
+Start producer:
+```bash
+python src/producer/producer.py --project <PROJECT_ID> --topic ingest-raw --qps 500 --duration_sec 300 --schema_drift_prob 0.1
+```
+
+---
+
+## 7) Reproducible research experiments
+
+### 7.1 Strategies
+- `baseline_static`: static high-performance routing
+- `ablation_no_routing`: fixed fallback lane
+- `ablation_no_self_healing`: adaptive routing without self-healing interventions
+- `adaptive_full`: full system
+
+### 7.2 Scenarios
+- `normal`
+- `burst`
+- `failure_injection`
+
+### 7.3 Execute benchmark
+```bash
+python -m src.experiments.run_experiments \
+  --config src/experiments/config/default.yaml \
+  --dataset data/nab/nab_example.csv \
+  --output_dir src/experiments/results
+```
+
+### 7.4 Outputs
+- `event_metrics.csv`: per-event metrics/logs
+- `summary_metrics.csv|json`: KPI summary
+- `cost_vs_latency.png`: Pareto-style tradeoff
+- `resilience.png`: failure-rate and throughput across scenarios
+
+---
+
+## 8) Metrics captured
+- latency p50/p95/p99
+- throughput
+- cost per event
+- failure rate
+- anomaly detection F1
+- anomaly detection ROC-AUC
+
+---
+
+## 9) Dataset integration
+- **NAB** and **Yahoo-like** CSV loaders in `src/experiments/datasets.py`.
+- Can replay real benchmark traces or synthetic streams.
+
+---
+
+## 10) Limitations and next steps
+- IsolationForest is used for lightweight reproducibility; LSTM extension is planned.
+- Cost model currently uses event-level approximation; can be connected to billing export tables.
+- Future work: contextual Thompson Sampling, multi-region policy federation, and online continual learning.

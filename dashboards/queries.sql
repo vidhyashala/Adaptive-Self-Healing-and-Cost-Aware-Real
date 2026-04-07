@@ -7,10 +7,12 @@ WHERE ingest_ts >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 HOUR)
 GROUP BY 1
 ORDER BY 1;
 
--- P95 latency by lane
+-- Latency percentiles
 SELECT
   lane,
-  APPROX_QUANTILES(TIMESTAMP_DIFF(ingest_ts, publish_ts, MILLISECOND), 100)[OFFSET(95)] AS p95_latency_ms
+  APPROX_QUANTILES(TIMESTAMP_DIFF(ingest_ts, publish_ts, MILLISECOND), 100)[OFFSET(50)] AS p50_latency_ms,
+  APPROX_QUANTILES(TIMESTAMP_DIFF(ingest_ts, publish_ts, MILLISECOND), 100)[OFFSET(95)] AS p95_latency_ms,
+  APPROX_QUANTILES(TIMESTAMP_DIFF(ingest_ts, publish_ts, MILLISECOND), 100)[OFFSET(99)] AS p99_latency_ms
 FROM `adaptive_pipeline.realtime_events`
 WHERE ingest_ts >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 HOUR)
 GROUP BY lane;
@@ -23,7 +25,7 @@ FROM `adaptive_pipeline.realtime_events`
 GROUP BY 1
 ORDER BY 1;
 
--- Cost proxy by lane (for dashboarding)
+-- Cost proxy by lane
 SELECT
   lane,
   COUNT(*) AS events,
@@ -31,3 +33,12 @@ SELECT
 FROM `adaptive_pipeline.realtime_events`
 WHERE ingest_ts >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)
 GROUP BY lane;
+
+-- Fallback pressure
+SELECT
+  TIMESTAMP_TRUNC(ingest_ts, MINUTE) AS ts_min,
+  COUNT(*) AS fallback_events
+FROM `adaptive_pipeline.fallback_events`
+WHERE ingest_ts >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 HOUR)
+GROUP BY 1
+ORDER BY 1;

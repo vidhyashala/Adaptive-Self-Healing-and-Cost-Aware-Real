@@ -1,0 +1,50 @@
+[
+  {
+    "count": 9000,
+    "throughput_eps": 150.0,
+    "latency_p50": 175.06065369557095,
+    "latency_p95": 387.9573886852774,
+    "latency_p99": 406.8311802299479,
+    "cost_per_event": 6.850173333333334e-06,
+    "failure_rate": 0.023666666666666666,
+    "strategy": "baseline_static",
+    "f1": 0.07728842832469775,
+    "roc_auc": 0.5054385558898403
+  },
+  {
+    "count": 9000,
+    "throughput_eps": 150.0,
+    "latency_p50": 174.25063321289855,
+    "latency_p95": 383.76286781542666,
+    "latency_p99": 406.3550413055887,
+    "cost_per_event": 5.56096e-06,
+    "failure_rate": 0.023777777777777776,
+    "strategy": "ablation_no_routing",
+    "f1": 0.07366362451108213,
+    "roc_auc": 0.5077935573259439
+  },
+  {
+    "count": 9000,
+    "throughput_eps": 150.0,
+    "latency_p50": 66.26524533828768,
+    "latency_p95": 88.63247220728151,
+    "latency_p99": 92.96752785373755,
+    "cost_per_event": 1.1458977777777779e-05,
+    "failure_rate": 0.018,
+    "strategy": "ablation_no_self_healing",
+    "f1": 0.07703126690468463,
+    "roc_auc": 0.5065363257751041
+  },
+  {
+    "count": 9000,
+    "throughput_eps": 150.0,
+    "latency_p50": 176.23882758851053,
+    "latency_p95": 389.95990223643776,
+    "latency_p99": 406.07952607799837,
+    "cost_per_event": 6.790120000000001e-06,
+    "failure_rate": 0.021444444444444443,
+    "strategy": "adaptive_full",
+    "f1": 0.08141669366159161,
+    "roc_auc": 0.5067261973791024
+  }
+]

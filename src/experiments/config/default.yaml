@@ -1,0 +1,14 @@
+n_events_per_scenario: 3000
+scenarios:
+  - normal
+  - burst
+  - failure_injection
+strategies:
+  - baseline_static
+  - ablation_no_routing
+  - ablation_no_self_healing
+  - adaptive_full
+reward_weights:
+  alpha: 1.2
+  beta: 0.9
+  gamma: 1.5

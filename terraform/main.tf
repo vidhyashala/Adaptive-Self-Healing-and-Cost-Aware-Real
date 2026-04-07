@@ -70,3 +70,12 @@ resource "google_bigquery_table" "buffered_events" {
   clustering = ["event_type", "device_id"]
   schema     = file("${path.module}/schemas/realtime_events.json")
 }
+
+
+resource "google_bigquery_table" "fallback_events" {
+  dataset_id = google_bigquery_dataset.adaptive.dataset_id
+  table_id   = "fallback_events"
+  time_partitioning { type = "DAY"; field = "ingest_ts" }
+  clustering = ["event_type", "device_id"]
+  schema     = file("${path.module}/schemas/realtime_events.json")
+}

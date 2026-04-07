@@ -9,7 +9,7 @@ from apache_beam.io.gcp.bigquery import WriteToBigQuery
 from apache_beam.options.pipeline_options import PipelineOptions, StandardOptions
 
 from src.common.config import RuntimeConfig, clamp
-from src.common.routing import AdaptiveRoutingEngine, RoutingContext
+from src.common.routing import AdaptiveRoutingEngine, RoutingContext, RewardWeights
 
 
 class ParseJson(beam.DoFn):
@@ -35,7 +35,8 @@ class AnomalyScoreFn(beam.DoFn):
 class AdaptiveRouteFn(beam.DoFn):
     def setup(self):
         self.cfg = RuntimeConfig()
-        self.router = AdaptiveRoutingEngine()
+        self.router = AdaptiveRoutingEngine(lanes=["high_performance", "low_cost", "fallback"]) 
+        self.weights = RewardWeights(alpha=1.2, beta=1.0, gamma=1.6)
 
     def process(self, event: Dict, backlog=beam.DoFn.SideInputParam):
         priority = int(event.get("priority", 5) or 5)
@@ -46,11 +47,18 @@ class AdaptiveRouteFn(beam.DoFn):
             est_cost_pressure=min(1.0, (int(backlog or 0) / max(self.cfg.backlog_high, 1))),
         )
         lane = self.router.decide_lane(ctx, override=self.cfg.lane_override)
+
+        est_cost = {"high_performance": 1.0, "low_cost": 0.3, "fallback": 0.6}[lane]
+        est_latency = {"high_performance": 0.5, "low_cost": 2.0, "fallback": 1.1}[lane]
+        reward = self.router.compute_reward(est_cost, est_latency, 0.0, self.weights)
+        self.router.update_reward(lane, reward)
+
         event["lane"] = lane
         event["route_reason"] = {
             "priority": priority,
             "anomaly": event.get("anomaly_score", 0),
             "backlog": int(backlog or 0),
+            "reward": reward,
         }
         yield lane, event
 
@@ -96,20 +104,26 @@ def run(argv=None):
 
     routed = events | "AdaptiveRoute" >> beam.ParDo(AdaptiveRouteFn(), backlog=backlog_side)
 
-    fast = (
+    high_perf = (
         routed
-        | "FilterFast" >> beam.Filter(lambda kv: kv[0] == "fast")
-        | "FastValues" >> beam.Map(lambda kv: kv[1])
+        | "FilterHighPerf" >> beam.Filter(lambda kv: kv[0] == "high_performance")
+        | "HighPerfValues" >> beam.Map(lambda kv: kv[1])
     )
 
-    batch = (
+    low_cost = (
         routed
-        | "FilterBatch" >> beam.Filter(lambda kv: kv[0] == "batch")
-        | "BatchValues" >> beam.Map(lambda kv: kv[1])
-        | "BatchWindow" >> beam.WindowInto(beam.window.FixedWindows(30))
-        | "BatchKey" >> beam.Map(lambda e: (e.get("event_type", "unknown"), e))
-        | "GroupForBuffer" >> beam.GroupByKey()
-        | "SmartBuffering" >> beam.ParDo(SmartBuffering())
+        | "FilterLowCost" >> beam.Filter(lambda kv: kv[0] == "low_cost")
+        | "LowCostValues" >> beam.Map(lambda kv: kv[1])
+        | "LowCostWindow" >> beam.WindowInto(beam.window.FixedWindows(30))
+        | "LowCostKey" >> beam.Map(lambda e: (e.get("event_type", "unknown"), e))
+        | "LowCostGroup" >> beam.GroupByKey()
+        | "LowCostBuffer" >> beam.ParDo(SmartBuffering())
+    )
+
+    fallback = (
+        routed
+        | "FilterFallback" >> beam.Filter(lambda kv: kv[0] == "fallback")
+        | "FallbackValues" >> beam.Map(lambda kv: kv[1])
     )
 
     schema = (
@@ -118,19 +132,30 @@ def run(argv=None):
         "lane:STRING,buffer_batch_size:INTEGER"
     )
 
-    fast | "WriteFastBQ" >> WriteToBigQuery(
+    project_id = options.get_all_options().get("project")
+
+    high_perf | "WriteHighPerfBQ" >> WriteToBigQuery(
         table="realtime_events",
         dataset="adaptive_pipeline",
-        project=options.get_all_options().get("project"),
+        project=project_id,
         schema=schema,
         write_disposition=beam.io.BigQueryDisposition.WRITE_APPEND,
         create_disposition=beam.io.BigQueryDisposition.CREATE_IF_NEEDED,
     )
 
-    batch | "WriteBatchBQ" >> WriteToBigQuery(
+    low_cost | "WriteLowCostBQ" >> WriteToBigQuery(
         table="buffered_events",
         dataset="adaptive_pipeline",
-        project=options.get_all_options().get("project"),
+        project=project_id,
+        schema=schema,
+        write_disposition=beam.io.BigQueryDisposition.WRITE_APPEND,
+        create_disposition=beam.io.BigQueryDisposition.CREATE_IF_NEEDED,
+    )
+
+    fallback | "WriteFallbackBQ" >> WriteToBigQuery(
+        table="fallback_events",
+        dataset="adaptive_pipeline",
+        project=project_id,
         schema=schema,
         write_disposition=beam.io.BigQueryDisposition.WRITE_APPEND,
         create_disposition=beam.io.BigQueryDisposition.CREATE_IF_NEEDED,
