@@ -1,0 +1,6 @@
+# Generated visual artifacts (binary)
+artifacts/*.png
+
+# Python cache
+__pycache__/
+*.pyc
